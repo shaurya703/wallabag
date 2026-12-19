@@ -91,4 +91,42 @@ class CleanDuplicatesCommandTest extends WallabagKernelTestCase
         $query->setParameter('url', $url);
         $query->execute();
     }
+
+    public function testDuplicateWithTrailingSlashOrHash(): void
+    {
+        $url = 'https://example.org/clean-duplicates-trailing-characters';
+        $em = $this->getEntityManager();
+        $user = $this->getUser('admin');
+        $userId = $user->getId();
+
+        foreach ([$url, $url . '/', $url . '#'] as $variant) {
+            $entry = new Entry($user);
+            $entry->setUrl($variant);
+            $em->persist($entry);
+        }
+
+        $em->flush();
+
+        $application = $this->createApplication();
+
+        $command = $application->find('wallabag:clean-duplicates');
+
+        $tester = new CommandTester($command);
+        $tester->execute([
+            'username' => 'admin',
+        ]);
+
+        $this->assertStringContainsString('Cleaned 2 duplicates for user admin', $tester->getDisplay());
+
+        $remaining = 0;
+
+        foreach ([$url, $url . '/', $url . '#'] as $variant) {
+            $remaining += \count($em->getRepository(Entry::class)->findAllByUrlAndUserId($variant, $userId));
+        }
+        $this->assertSame(1, $remaining);
+
+        $query = $em->createQuery('DELETE FROM Wallabag\Entity\Entry e WHERE e.url LIKE :url');
+        $query->setParameter('url', $url . '%');
+        $query->execute();
+    }
 }
